@@ -4,6 +4,7 @@ import {
   Users,
   Map,
   BookOpen,
+  MessageCircle,
   Trophy,
   BarChart3,
   Settings,
@@ -29,6 +30,10 @@ export default function Sidebar() {
   return (
     <aside className="sidebar">
 
+      {/* ==========================================
+          BRAND
+      ========================================== */}
+
       <div className="sidebar-brand">
         <div className="sidebar-logo">K</div>
 
@@ -37,6 +42,11 @@ export default function Sidebar() {
           <span>Smart Cultural Companion</span>
         </div>
       </div>
+
+
+      {/* ==========================================
+          MAIN NAVIGATION
+      ========================================== */}
 
       <nav className="sidebar-nav">
 
@@ -60,6 +70,22 @@ export default function Sidebar() {
           Stories
         </NavLink>
 
+
+        {/* ======================================
+            TALK TO KYROS — PRIMARY INTERACTION
+        ====================================== */}
+
+        <NavLink
+          to="/talk-to-kyros"
+          className={({ isActive }) =>
+            `nav-item kyros-talk-nav ${isActive ? "active" : ""}`
+          }
+        >
+          <MessageCircle size={19} />
+          <span>Talk to KYROS</span>
+        </NavLink>
+
+
         <NavLink to="/achievements" className={navClass}>
           <Trophy size={19} />
           Achievements
@@ -72,12 +98,20 @@ export default function Sidebar() {
 
       </nav>
 
+
+      {/* ==========================================
+          BOTTOM SECTION
+      ========================================== */}
+
       <div className="sidebar-bottom">
+
+        {/* THEME */}
 
         <div className="theme-control">
 
           <div className="theme-control-header">
             <span>Theme</span>
+
             <span className="theme-current">
               {theme === "system"
                 ? "System"
@@ -86,6 +120,7 @@ export default function Sidebar() {
                 : "Dark"}
             </span>
           </div>
+
 
           <div className="theme-options">
 
@@ -100,7 +135,7 @@ export default function Sidebar() {
             <button
               className={theme === "light" ? "selected" : ""}
               onClick={() => setTheme("light")}
-              title="Light theme"
+              title="Use light theme"
             >
               <Sun size={15} />
             </button>
@@ -108,7 +143,7 @@ export default function Sidebar() {
             <button
               className={theme === "dark" ? "selected" : ""}
               onClick={() => setTheme("dark")}
-              title="Dark theme"
+              title="Use dark theme"
             >
               <Moon size={15} />
             </button>
@@ -117,10 +152,16 @@ export default function Sidebar() {
 
         </div>
 
+
+        {/* SETTINGS */}
+
         <NavLink to="/settings" className={navClass}>
           <Settings size={19} />
           Settings
         </NavLink>
+
+
+        {/* SIGN OUT */}
 
         <button
           className="nav-item logout-button"

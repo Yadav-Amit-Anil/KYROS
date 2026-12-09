@@ -3,11 +3,15 @@ const path = require("path");
 
 const { generateAIResponse } = require("../services/ai.service");
 const { transcribeAudio } = require("../services/stt.service");
-
 const { generateSpeech } = require("../services/tts.service");
 
 const State = require("../models/state.model");
 const Child = require("../models/child.model");
+
+
+// =====================================================
+// TEXT CHAT
+// =====================================================
 
 const chatWithAI = async (req, res) => {
   try {
@@ -23,6 +27,11 @@ const chatWithAI = async (req, res) => {
     let culturalContext = null;
     let childContext = null;
 
+
+    // =====================================================
+    // CHILD CONTEXT
+    // =====================================================
+
     if (childId) {
       const child = await Child.findOne({
         _id: childId,
@@ -43,6 +52,11 @@ const chatWithAI = async (req, res) => {
         xp: child.xp
       };
     }
+
+
+    // =====================================================
+    // CULTURAL CONTEXT
+    // =====================================================
 
     if (stateCode) {
       const state = await State.findOne({
@@ -70,21 +84,34 @@ const chatWithAI = async (req, res) => {
       };
     }
 
+
+    // =====================================================
+    // AI
+    // =====================================================
+
     const reply = await generateAIResponse(
       message,
       culturalContext,
       childContext
     );
 
-    res.status(200).json({
+
+    // =====================================================
+    // RESPONSE
+    // =====================================================
+
+    return res.status(200).json({
       success: true,
+
       reply,
+
       child: childContext
         ? {
             name: childContext.name,
             age: childContext.age
           }
         : null,
+
       context: culturalContext
         ? {
             type: "state",
@@ -92,20 +119,49 @@ const chatWithAI = async (req, res) => {
           }
         : null
     });
-  } catch (error) {
-    console.error("AI controller error:", error.message);
 
-    res.status(500).json({
+  } catch (error) {
+
+    console.error("AI controller error:", error);
+    console.error("AI controller error message:", error.message);
+
+    return res.status(500).json({
       success: false,
-      message: "Unable to process AI request"
+      message: "Unable to process AI request",
+      error: error.message
     });
   }
 };
 
+
+
+// =====================================================
+// VOICE CHAT
+//
+// Audio
+//   ↓
+// STT
+//   ↓
+// Transcript
+//   ↓
+// AI
+//   ↓
+// TTS
+//   ↓
+// MP3
+// =====================================================
+
 const voiceChat = async (req, res) => {
+
   let audioPath = null;
+  let outputPath = null;
 
   try {
+
+    // =====================================================
+    // CHECK AUDIO
+    // =====================================================
+
     if (!req.file) {
       return res.status(400).json({
         success: false,
@@ -115,11 +171,25 @@ const voiceChat = async (req, res) => {
 
     audioPath = req.file.path;
 
+    console.log("==========================================");
+    console.log("KYROS VOICE CHAT");
+    console.log("Input audio:", audioPath);
+    console.log("File size:", req.file.size);
+    console.log("MIME type:", req.file.mimetype);
+    console.log("==========================================");
+
+
     const { stateCode, childId } = req.body;
+
+
+    // =====================================================
+    // CHILD CONTEXT
+    // =====================================================
 
     let childContext = null;
 
     if (childId) {
+
       const child = await Child.findOne({
         _id: childId,
         parent: req.user.userId
@@ -140,9 +210,15 @@ const voiceChat = async (req, res) => {
       };
     }
 
+
+    // =====================================================
+    // CULTURAL CONTEXT
+    // =====================================================
+
     let culturalContext = null;
 
     if (stateCode) {
+
       const state = await State.findOne({
         code: stateCode.toUpperCase(),
         isActive: true
@@ -168,14 +244,32 @@ const voiceChat = async (req, res) => {
       };
     }
 
+
+    // =====================================================
+    // STEP 1 — SPEECH TO TEXT
+    // =====================================================
+
+    console.log("STEP 1: Starting speech transcription...");
+
     const transcript = await transcribeAudio(audioPath);
 
+    console.log("TRANSCRIPT:", transcript);
+
+
     if (!transcript || !transcript.trim()) {
+
       return res.status(400).json({
         success: false,
         message: "Could not understand the audio"
       });
     }
+
+
+    // =====================================================
+    // STEP 2 — AI
+    // =====================================================
+
+    console.log("STEP 2: Sending transcript to AI...");
 
     const reply = await generateAIResponse(
       transcript,
@@ -183,32 +277,73 @@ const voiceChat = async (req, res) => {
       childContext
     );
 
-    const outputFileName =
-      `kyros-response-${Date.now()}-${Math.round(Math.random() * 1e9)}.wav`;
+    console.log("AI REPLY:", reply);
 
-    const outputPath = path.join(
+
+    // =====================================================
+    // STEP 3 — TEXT TO SPEECH
+    // =====================================================
+
+    console.log("STEP 3: Generating ElevenLabs speech...");
+
+
+    const outputFileName =
+      `kyros-response-${Date.now()}-${Math.round(Math.random() * 1e9)}.mp3`;
+
+
+    const outputDirectory = path.join(
       process.cwd(),
       "uploads",
-      "audio",
+      "audio"
+    );
+
+
+    if (!fs.existsSync(outputDirectory)) {
+      fs.mkdirSync(outputDirectory, {
+        recursive: true
+      });
+    }
+
+
+    outputPath = path.join(
+      outputDirectory,
       outputFileName
     );
 
-    await generateSpeech(reply, outputPath);
 
-    res.status(200).json({
-      success: true,
-      transcript,
+    await generateSpeech(
       reply,
+      outputPath
+    );
+
+
+    console.log("TTS AUDIO CREATED:", outputPath);
+
+
+    // =====================================================
+    // STEP 4 — RESPONSE
+    // =====================================================
+
+    return res.status(200).json({
+
+      success: true,
+
+      transcript,
+
+      reply,
+
       audio: {
         fileName: outputFileName,
         path: `/uploads/audio/${outputFileName}`
       },
+
       child: childContext
         ? {
             name: childContext.name,
             age: childContext.age
           }
         : null,
+
       context: culturalContext
         ? {
             type: "state",
@@ -216,22 +351,65 @@ const voiceChat = async (req, res) => {
           }
         : null
     });
-    } catch (error) {
-    console.error("VOICE CHAT ACTUAL ERROR:", error);
-    console.error("VOICE CHAT ERROR MESSAGE:", error.message);
-    console.error("VOICE CHAT ERROR STACK:", error.stack);
 
-    res.status(500).json({
+
+  } catch (error) {
+
+    console.error("");
+    console.error("==========================================");
+    console.error("VOICE CHAT ACTUAL ERROR");
+    console.error("==========================================");
+    console.error("MESSAGE:", error.message);
+    console.error("STACK:", error.stack);
+    console.error("==========================================");
+    console.error("");
+
+
+    return res.status(500).json({
+
       success: false,
+
       message: "Voice chat failed",
+
       error: error.message
     });
+
+
   } finally {
-    if (audioPath && fs.existsSync(audioPath)) {
-      fs.unlinkSync(audioPath);
+
+    // =====================================================
+    // DELETE INPUT AUDIO
+    // =====================================================
+
+    if (
+      audioPath &&
+      fs.existsSync(audioPath)
+    ) {
+
+      try {
+
+        fs.unlinkSync(audioPath);
+
+        console.log(
+          "Temporary input audio deleted."
+        );
+
+      } catch (deleteError) {
+
+        console.error(
+          "Could not delete temporary audio:",
+          deleteError.message
+        );
+      }
     }
+
+    // IMPORTANT:
+    // outputPath is NOT deleted.
+    // Client needs the generated MP3.
   }
 };
+
+
 
 module.exports = {
   chatWithAI,

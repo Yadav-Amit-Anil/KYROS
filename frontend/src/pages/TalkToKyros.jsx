@@ -470,6 +470,42 @@ export default function TalkToKyros() {
   // PLAY AUDIO
   // =====================================================
 
+  // =====================================================
+  // FALLBACK SPEECH
+  // If backend audio is unavailable, the browser speaks
+  // KYROS's text response so the demo still has voice.
+  // =====================================================
+
+  const speakFallback = async (text) => {
+
+    if (!text || !text.trim()) {
+      return;
+    }
+
+    if (!("speechSynthesis" in window)) {
+      console.warn("Browser speech synthesis is not supported");
+      return;
+    }
+
+    return new Promise((resolve) => {
+
+      window.speechSynthesis.cancel();
+
+      const utterance = new SpeechSynthesisUtterance(text.trim());
+
+      utterance.rate = 0.92;
+      utterance.pitch = 1.08;
+      utterance.volume = 1;
+
+      utterance.onend = () => resolve();
+      utterance.onerror = () => resolve();
+
+      window.speechSynthesis.speak(utterance);
+
+    });
+  };
+
+
   const playAudio = async (url) => {
 
     return new Promise(
@@ -483,42 +519,45 @@ export default function TalkToKyros() {
           "🔊 KYROS is speaking..."
         );
 
-
         const audio =
           new Audio(url);
 
         audioRef.current =
           audio;
 
+        let finished = false;
+
+        const finish = (success) => {
+
+          if (finished) {
+            return;
+          }
+
+          finished = true;
+          sendToyCommand("HAPPY");
+          resolve(success);
+
+        };
 
         audio.onended = () => {
+          finish(true);
+        };
 
-          sendToyCommand(
-            "HAPPY"
+        audio.onerror = (error) => {
+          console.error(
+            "Audio playback error:",
+            error
           );
-
-          resolve();
-
+          finish(false);
         };
-
-
-        audio.onerror = () => {
-
-          resolve();
-
-        };
-
 
         audio.play().catch(
           (error) => {
-
             console.error(
               "Audio playback error:",
               error
             );
-
-            resolve();
-
+            finish(false);
           }
         );
 
@@ -756,11 +795,19 @@ export default function TalkToKyros() {
       // PLAY AI RESPONSE
       // -------------------------------------------------
 
+      let audioPlayed = false;
+
       if (data.audio?.path) {
 
-        await playAudio(
+        audioPlayed = await playAudio(
           `${API_BASE}${data.audio.path}`
         );
+
+      }
+
+      if (!audioPlayed && aiReply.trim()) {
+
+        await speakFallback(aiReply);
 
       }
 
@@ -795,11 +842,28 @@ export default function TalkToKyros() {
         error
       );
 
-
-      setStatus(
-        "KYROS could not understand that"
+      console.error(
+        "Voice chat backend response:",
+        error?.response?.data
       );
 
+      const backendMessage =
+        error?.response?.data?.message ||
+        error?.response?.data?.error ||
+        error?.message ||
+        "Unknown voice chat error";
+
+      setStatus(
+        `❌ ${backendMessage}`
+      );
+
+      setMessages((previous) => [
+        ...previous,
+        {
+          type: "error",
+          text: `Voice error: ${backendMessage}`
+        }
+      ]);
 
       await sendToyCommand(
         "SAD"

@@ -1,9 +1,17 @@
 const fs = require("fs");
 const path = require("path");
 
-const { transcribeAudio } = require("../services/stt.service");
-const { generateAIResponse } = require("../services/ai.service");
-const { generateSpeech } = require("../services/tts.service");
+const {
+  transcribeAudio
+} = require("../services/stt.service");
+
+const {
+  generateAIResponse
+} = require("../services/ai.service");
+
+const {
+  generateSpeech
+} = require("../services/tts.service");
 
 const State = require("../models/state.model");
 const Child = require("../models/child.model");
@@ -12,9 +20,14 @@ const Child = require("../models/child.model");
 // =====================================================
 // DEVICE INTERACTION
 // ESP32 → AI → TTS → AUDIO URL
+//
+// IMPORTANT:
+// TTS failure must NOT fail the complete interaction.
+// AI response is still returned to the frontend.
 // =====================================================
 
 const deviceInteraction = async (req, res) => {
+
   let outputPath = null;
 
   try {
@@ -27,12 +40,17 @@ const deviceInteraction = async (req, res) => {
     } = req.body;
 
 
+    // =================================================
+    // VALIDATION
+    // =================================================
+
     if (!message || !message.trim()) {
 
       return res.status(400).json({
         success: false,
         message: "Message is required"
       });
+
     }
 
 
@@ -40,8 +58,14 @@ const deviceInteraction = async (req, res) => {
     console.log("=================================");
     console.log("       KYROS DEVICE INTERACTION");
     console.log("=================================");
-    console.log("Device:", deviceId || "Unknown");
-    console.log("Message:", message);
+    console.log(
+      "Device:",
+      deviceId || "Unknown"
+    );
+    console.log(
+      "Message:",
+      message
+    );
     console.log("=================================");
     console.log("");
 
@@ -65,7 +89,9 @@ const deviceInteraction = async (req, res) => {
           level: child.level,
           xp: child.xp
         };
+
       }
+
     }
 
 
@@ -96,7 +122,9 @@ const deviceInteraction = async (req, res) => {
           heritage: state.heritage,
           description: state.description
         };
+
       }
+
     }
 
 
@@ -104,7 +132,9 @@ const deviceInteraction = async (req, res) => {
     // AI
     // =================================================
 
-    console.log("🤖 Generating AI response...");
+    console.log(
+      "🤖 Generating AI response..."
+    );
 
     const reply =
       await generateAIResponse(
@@ -113,45 +143,113 @@ const deviceInteraction = async (req, res) => {
         childContext
       );
 
-    console.log("💬 AI:", reply);
+    console.log(
+      "💬 AI:",
+      reply
+    );
 
 
     // =================================================
     // TTS
     // =================================================
 
-    const outputFileName =
-      `kyros-response-${Date.now()}-${Math.round(
-        Math.random() * 1e9
-      )}.wav`;
+    let audio = null;
+
+    try {
+
+      const outputFileName =
+        `kyros-response-${Date.now()}-${Math.round(
+          Math.random() * 1e9
+        )}.wav`;
+
+      outputPath =
+        path.join(
+          process.cwd(),
+          "uploads",
+          "audio",
+          outputFileName
+        );
 
 
-    outputPath =
-      path.join(
-        process.cwd(),
-        "uploads",
-        "audio",
+      console.log(
+        "🔊 Generating TTS..."
+      );
+
+
+      await generateSpeech(
+        reply,
+        outputPath
+      );
+
+
+      console.log(
+        "✅ TTS generated:",
         outputFileName
       );
 
 
-    console.log("🔊 Generating TTS...");
+      audio = {
+        fileName:
+          outputFileName,
 
-    await generateSpeech(
-      reply,
-      outputPath
-    );
+        path:
+          `/uploads/audio/${outputFileName}`
+      };
 
+    } catch (ttsError) {
+
+      // =================================================
+      // TTS FAILED
+      // DO NOT FAIL AI INTERACTION
+      // =================================================
+
+      console.error(
+        "⚠️ TTS unavailable:"
+      );
+
+      console.error(
+        ttsError.message
+      );
+
+
+      // Delete incomplete WAV if one was created.
+
+      if (
+        outputPath &&
+        fs.existsSync(outputPath)
+      ) {
+
+        try {
+
+          fs.unlinkSync(
+            outputPath
+          );
+
+        } catch (deleteError) {
+
+          console.error(
+            "Could not delete incomplete audio:",
+            deleteError.message
+          );
+
+        }
+
+      }
+
+      outputPath = null;
+
+      audio = null;
+
+    }
+
+
+    // =================================================
+    // SUCCESS RESPONSE
+    // =================================================
 
     console.log(
-      "✅ TTS generated:",
-      outputFileName
+      "✅ DEVICE INTERACTION SUCCESS"
     );
-
-
-    // =================================================
-    // RESPONSE
-    // =================================================
 
     return res.status(200).json({
 
@@ -162,17 +260,16 @@ const deviceInteraction = async (req, res) => {
 
       reply,
 
-      audio: {
-        fileName: outputFileName,
-        path:
-          `/uploads/audio/${outputFileName}`
-      },
+      audio,
 
       child:
         childContext
           ? {
-              name: childContext.name,
-              age: childContext.age
+              name:
+                childContext.name,
+
+              age:
+                childContext.age
             }
           : null,
 
@@ -180,10 +277,12 @@ const deviceInteraction = async (req, res) => {
         culturalContext
           ? {
               type: "state",
+
               state:
                 culturalContext.stateName
             }
           : null
+
     });
 
   } catch (error) {
@@ -195,6 +294,7 @@ const deviceInteraction = async (req, res) => {
     console.error(error);
     console.error("");
 
+
     return res.status(500).json({
 
       success: false,
@@ -204,8 +304,11 @@ const deviceInteraction = async (req, res) => {
 
       error:
         error.message
+
     });
+
   }
+
 };
 
 
@@ -227,11 +330,20 @@ const deviceVoice = async (req, res) => {
     ) {
 
       return res.status(400).json({
+
         success: false,
-        message: "WAV audio data is required"
+
+        message:
+          "WAV audio data is required"
+
       });
+
     }
 
+
+    // =================================================
+    // SAVE INPUT AUDIO
+    // =================================================
 
     const inputFileName =
       `esp32-input-${Date.now()}-${Math.round(
@@ -254,12 +366,14 @@ const deviceVoice = async (req, res) => {
     );
 
 
+    // =================================================
+    // CHILD
+    // =================================================
+
     const childId =
       req.headers["x-kyros-child-id"];
 
-
     let childContext = null;
-
 
     if (childId) {
 
@@ -274,16 +388,20 @@ const deviceVoice = async (req, res) => {
           level: child.level,
           xp: child.xp
         };
+
       }
+
     }
 
+
+    // =================================================
+    // CULTURAL STATE
+    // =================================================
 
     const stateCode =
       req.headers["x-kyros-state-code"];
 
-
     let culturalContext = null;
-
 
     if (stateCode) {
 
@@ -291,6 +409,7 @@ const deviceVoice = async (req, res) => {
         await State.findOne({
           code:
             stateCode.toUpperCase(),
+
           isActive: true
         });
 
@@ -308,9 +427,15 @@ const deviceVoice = async (req, res) => {
           heritage: state.heritage,
           description: state.description
         };
+
       }
+
     }
 
+
+    // =================================================
+    // STT
+    // =================================================
 
     const transcript =
       await transcribeAudio(
@@ -337,9 +462,15 @@ const deviceVoice = async (req, res) => {
           path:
             `/uploads/audio/${inputFileName}`
         }
+
       });
+
     }
 
+
+    // =================================================
+    // AI
+    // =================================================
 
     const reply =
       await generateAIResponse(
@@ -349,26 +480,87 @@ const deviceVoice = async (req, res) => {
       );
 
 
-    const outputFileName =
-      `kyros-response-${Date.now()}-${Math.round(
-        Math.random() * 1e9
-      )}.wav`;
+    // =================================================
+    // TTS
+    // =================================================
+
+    let audio = null;
+
+    try {
+
+      const outputFileName =
+        `kyros-response-${Date.now()}-${Math.round(
+          Math.random() * 1e9
+        )}.wav`;
 
 
-    outputPath =
-      path.join(
-        process.cwd(),
-        "uploads",
-        "audio",
-        outputFileName
+      outputPath =
+        path.join(
+          process.cwd(),
+          "uploads",
+          "audio",
+          outputFileName
+        );
+
+
+      await generateSpeech(
+        reply,
+        outputPath
       );
 
 
-    await generateSpeech(
-      reply,
-      outputPath
-    );
+      audio = {
+        fileName:
+          outputFileName,
 
+        path:
+          `/uploads/audio/${outputFileName}`
+      };
+
+
+    } catch (ttsError) {
+
+      console.error(
+        "⚠️ DEVICE VOICE TTS unavailable:"
+      );
+
+      console.error(
+        ttsError.message
+      );
+
+
+      if (
+        outputPath &&
+        fs.existsSync(outputPath)
+      ) {
+
+        try {
+
+          fs.unlinkSync(
+            outputPath
+          );
+
+        } catch (deleteError) {
+
+          console.error(
+            "Could not delete incomplete audio:",
+            deleteError.message
+          );
+
+        }
+
+      }
+
+      outputPath = null;
+
+      audio = null;
+
+    }
+
+
+    // =================================================
+    // RESPONSE
+    // =================================================
 
     return res.status(200).json({
 
@@ -386,14 +578,10 @@ const deviceVoice = async (req, res) => {
           `/uploads/audio/${inputFileName}`
       },
 
-      audio: {
-        fileName:
-          outputFileName,
+      audio
 
-        path:
-          `/uploads/audio/${outputFileName}`
-      }
     });
+
 
   } catch (error) {
 
@@ -402,6 +590,7 @@ const deviceVoice = async (req, res) => {
     );
 
     console.error(error);
+
 
     return res.status(500).json({
 
@@ -412,6 +601,7 @@ const deviceVoice = async (req, res) => {
 
       error:
         error.message
+
     });
 
   } finally {
@@ -421,11 +611,20 @@ const deviceVoice = async (req, res) => {
       fs.existsSync(inputPath)
     ) {
 
-      fs.unlinkSync(inputPath);
+      fs.unlinkSync(
+        inputPath
+      );
+
     }
+
   }
+
 };
 
+
+// =====================================================
+// EXPORTS
+// =====================================================
 
 module.exports = {
   deviceVoice,

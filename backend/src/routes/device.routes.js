@@ -1,7 +1,8 @@
 ﻿const express = require("express");
 
 const {
-  deviceVoice
+  deviceVoice,
+  deviceInteraction
 } = require("../controllers/device.controller");
 
 const router = express.Router();
@@ -60,6 +61,19 @@ router.post("/heartbeat", (req, res) => {
   });
 
 });
+
+
+// ==========================================
+// DEVICE INTERACTION
+//
+// Physical interaction → AI → TTS
+// ==========================================
+
+router.post(
+  "/interaction",
+  express.json({ limit: "1mb" }),
+  deviceInteraction
+);
 
 
 // ==========================================

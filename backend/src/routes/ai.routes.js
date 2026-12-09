@@ -1,6 +1,7 @@
 const express = require("express");
 const multer = require("multer");
 const path = require("path");
+const fs = require("fs");
 
 const {
   chatWithAI,
@@ -11,37 +12,105 @@ const protect = require("../middleware/auth.middleware");
 
 const router = express.Router();
 
-// Temporary audio storage
+
+// =====================================================
+// AUDIO DIRECTORY
+// =====================================================
+
+const audioDirectory = path.join(
+  process.cwd(),
+  "uploads",
+  "audio"
+);
+
+
+if (!fs.existsSync(audioDirectory)) {
+
+  fs.mkdirSync(audioDirectory, {
+    recursive: true
+  });
+}
+
+
+// =====================================================
+// MULTER STORAGE
+// =====================================================
+
 const storage = multer.diskStorage({
-  destination: "uploads/audio/",
+
+  destination: (req, file, cb) => {
+
+    cb(
+      null,
+      audioDirectory
+    );
+  },
+
 
   filename: (req, file, cb) => {
-    const extension = path.extname(file.originalname);
+
+    const extension =
+      path.extname(
+        file.originalname
+      ) || ".webm";
+
 
     const filename =
-      `${Date.now()}-${Math.round(Math.random() * 1e9)}${extension}`;
+      `${Date.now()}-${Math.round(
+        Math.random() * 1e9
+      )}${extension}`;
 
-    cb(null, filename);
+
+    cb(
+      null,
+      filename
+    );
   }
 });
 
+
+// =====================================================
+// MULTER
+// =====================================================
+
 const upload = multer({
+
   storage,
 
   limits: {
-    fileSize: 25 * 1024 * 1024
+    fileSize:
+      25 * 1024 * 1024
   }
 });
 
-// Text chat
-router.post("/chat", protect, chatWithAI);
 
-// Voice chat: Audio → STT → AI
+// =====================================================
+// TEXT CHAT
+// =====================================================
+
+router.post(
+  "/chat",
+  protect,
+  chatWithAI
+);
+
+
+// =====================================================
+// VOICE CHAT
+//
+// Frontend:
+// FormData → audio
+//
+// Backend:
+// audio → Whisper → AI → ElevenLabs
+// =====================================================
+
 router.post(
   "/voice-chat",
   protect,
   upload.single("audio"),
   voiceChat
 );
+
 
 module.exports = router;
